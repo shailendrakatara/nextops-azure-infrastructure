@@ -1,9 +1,11 @@
 terraform {
+  required_version = "~> 1.9"
+
   backend "azurerm" {
-    resource_group_name = "rg-devops"
+    resource_group_name  = "rg-devops"
     storage_account_name = "storageshailendra"
-    container_name = "dev-container"
-    key = "dev.terraform.tfstate"
+    container_name       = "dev-container"
+    key                  = "dev.terraform.tfstate"
   }
 
   required_providers {

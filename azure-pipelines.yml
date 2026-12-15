@@ -1,0 +1,122 @@
+trigger: none
+pr: none
+
+parameters:
+  - name: environment
+    displayName: Environment
+    type: string
+    default: dev
+    values:
+      - dev
+      - qa
+      - prod
+
+variables:
+  terraformVersion: '1.9.8'
+  azureServiceConnection: 'REPLACE_WITH_AZURE_SERVICE_CONNECTION'
+
+stages:
+  - stage: Validate
+    displayName: Validate and scan
+    jobs:
+      - job: Validate
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - task: TerraformInstaller@1
+            inputs:
+              terraformVersion: $(terraformVersion)
+
+          - bash: |
+              set -euo pipefail
+              terraform fmt -check -recursive
+              terraform -chdir="enviroments/${{ parameters.environment }}" init -backend=false -input=false -lockfile=readonly
+              terraform -chdir="enviroments/${{ parameters.environment }}" validate -no-color
+            displayName: Terraform format, init, and validate
+
+          - bash: |
+              set -euo pipefail
+              scanner_dir="$(Agent.TempDirectory)/bin"
+              mkdir -p "$scanner_dir"
+              curl -sSfL https://github.com/aquasecurity/tfsec/releases/download/v1.28.14/tfsec-linux-amd64 -o "$scanner_dir/tfsec"
+              chmod +x "$scanner_dir/tfsec"
+              "$scanner_dir/tfsec" . --no-color
+            displayName: tfsec
+
+          - bash: |
+              set -euo pipefail
+              scanner_dir="$(Agent.TempDirectory)/bin"
+              mkdir -p "$scanner_dir"
+              curl -sSfL https://github.com/terraform-linters/tflint/releases/download/v0.55.1/tflint_linux_amd64.zip -o "$(Agent.TempDirectory)/tflint.zip"
+              unzip -o "$(Agent.TempDirectory)/tflint.zip" -d "$scanner_dir"
+              export PATH="$scanner_dir:$PATH"
+              tflint --chdir="enviroments/${{ parameters.environment }}" --init
+              tflint --chdir="enviroments/${{ parameters.environment }}"
+            displayName: TFLint
+
+  - stage: Plan
+    displayName: Plan ${{ parameters.environment }}
+    dependsOn: Validate
+    jobs:
+      - job: Plan
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - task: TerraformInstaller@1
+            inputs:
+              terraformVersion: $(terraformVersion)
+
+          - task: DownloadSecureFile@1
+            name: environmentTfvars
+            inputs:
+              secureFile: '${{ parameters.environment }}.tfvars'
+
+          - task: AzureCLI@2
+            displayName: Initialize backend and create plan
+            inputs:
+              azureSubscription: $(azureServiceConnection)
+              scriptType: bash
+              scriptLocation: inlineScript
+              workingDirectory: $(System.DefaultWorkingDirectory)/enviroments/${{ parameters.environment }}
+              inlineScript: |
+                set -euo pipefail
+                cp "$(environmentTfvars.secureFilePath)" terraform.tfvars
+                terraform init -input=false -lockfile=readonly -backend-config="use_azuread_auth=true"
+                terraform plan -input=false -no-color -out="$(Build.ArtifactStagingDirectory)/${{ parameters.environment }}.tfplan"
+
+          - publish: $(Build.ArtifactStagingDirectory)/${{ parameters.environment }}.tfplan
+            artifact: terraform-plan
+            displayName: Publish plan artifact
+
+  - stage: Apply
+    displayName: Apply ${{ parameters.environment }}
+    dependsOn: Plan
+    condition: succeeded()
+    jobs:
+      - deployment: Apply
+        displayName: Apply reviewed plan
+        environment: terraform-${{ parameters.environment }}
+        pool:
+          vmImage: ubuntu-latest
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: TerraformInstaller@1
+                  inputs:
+                    terraformVersion: $(terraformVersion)
+
+                - download: current
+                  artifact: terraform-plan
+
+                - task: AzureCLI@2
+                  displayName: Initialize backend and apply plan
+                  inputs:
+                    azureSubscription: $(azureServiceConnection)
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    workingDirectory: $(System.DefaultWorkingDirectory)/enviroments/${{ parameters.environment }}
+                    inlineScript: |
+                      set -euo pipefail
+                      terraform init -input=false -lockfile=readonly -backend-config="use_azuread_auth=true"
+                      terraform apply -input=false -no-color "$(Pipeline.Workspace)/terraform-plan/${{ parameters.environment }}.tfplan"

@@ -1,4 +1,4 @@
 variable "virtual_networks" {
-    type = map(any)
-  
+  type = map(any)
+
 }

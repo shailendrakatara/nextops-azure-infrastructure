@@ -52,6 +52,18 @@ terraform output public_ip_addresses
 
 Use `enviroments\qa` or `enviroments\prod` instead of `enviroments\dev` for those environments. Review the plan before applying.
 
+## Azure DevOps pipeline
+
+`azure-pipelines.yml` is manual-only. Run it in Azure DevOps and choose `dev`, `qa`, or `prod`. It formats and validates the selected configuration, runs tfsec and TFLint, creates a saved plan, then applies that plan in a deployment stage.
+
+Before running it:
+
+- Install the **Terraform** Azure DevOps extension that provides `TerraformInstaller@1`.
+- Create an Azure Resource Manager service connection and replace `REPLACE_WITH_AZURE_SERVICE_CONNECTION` in the YAML with its name. Grant its identity access to deploy resources and Azure Blob data permissions on the state storage account.
+- Upload `dev.tfvars`, `qa.tfvars`, and `prod.tfvars` as Azure DevOps Secure Files. Each file must contain the corresponding environment's Terraform variable values. The pipeline copies the selected secure file to `terraform.tfvars` only on the agent.
+- Create Azure DevOps environments named `terraform-dev`, `terraform-qa`, and `terraform-prod`. Configure the desired approvals/checks on those environments, especially production.
+- Restrict access to pipeline artifacts: the saved Terraform plan can contain sensitive values.
+
 ## Configuration notes
 
 - Replace the `admin_password` placeholder in QA and production `terraform.tfvars` before deployment. Use a strong password.
