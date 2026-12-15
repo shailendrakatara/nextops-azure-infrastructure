@@ -1,0 +1,26 @@
+
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+
+# Sensitive variables
+**/terraform.tfvars
+**/terraform.tfvars.json
+*.auto.tfvars
+*.auto.tfvars.json
+
+# Keep sample variables
+!*.tfvars.example
+
+# Credentials and keys
+*.pem
+*.key
+*.secret
+
+# IDE
+.vscode/
+.idea/
